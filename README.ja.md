@@ -431,9 +431,19 @@ guricat
 
 ## バージョン
 
-0.0.7
+0.0.11
 
 ## 更新履歴
+
+### 0.0.11 (2026-06-11)
+- D仕様書の名前あふれ検出を追加: `D_SPEC_NAME_OVERFLOW`（error）
+  - 名前が名前フィールド（桁7-21）を超えて桁22以降に食み出すケース（例: 桁9開始の14文字名）を検出。後続フィールドが正規位置のままだと従来のチェックでは検出不能だった（実例: AIMONR.sqlrpgle の `P_DBC_CONSUMED` で RNF3780 重大度20）
+  - 修正コードとして `...` 名前継続形式の Before/After を提示
+- 桁22（外部記述）・桁23（DS型）の値検証を追加: `D_SPEC_EXT_DESC_INVALID` / `D_SPEC_DS_TYPE_INVALID`（error）
+  - IBM ILE RPG Reference に基づき、桁22は `E`/空白のみ、桁23は `S`（PSDS）/`U`（データ域DS）/空白のみ有効。DS定義行以外で非空白の場合は RNF3780 になるため error として報告
+  - 桁23に S/U があるのに桁24-25が `DS` でないケースも検出
+- D_SPEC_DECL_TYPE_MISPLACED は桁21（名前フィールド最終桁）が埋まっている行では報告しないよう調整（名前あふれとして報告するため）
+- 正常コンパイル確認済みの internal known-good sources 全ソースで偽陽性0件を検証。回帰テスト `test-dspec-overflow.mjs` を追加
 
 ### 0.0.10 (2026-06-07)
 - 誤検出だった F_SPEC_SPACING チェックを削除（正常なコードを誤って指摘していた）
