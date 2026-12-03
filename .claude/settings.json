@@ -5,5 +5,9 @@
       "Bash(git commit *)",
       "Bash(rm .git/COMMIT_MSG_TMP.txt)"
     ]
+  },
+  "hooks": {
+    "SessionStart": [{ "hooks": [{ "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/inbox-notify.cjs\"", "timeout": 10 }] }],
+    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/inbox-notify.cjs\"", "timeout": 10 }] }]
   }
 }
