@@ -468,21 +468,21 @@ guricat
   - On 5250 displays, the **position immediately preceding each field is occupied by its leading attribute byte**, so at least one blank column is required between the end of one field's data and the start of the next. A gap of 0 (starting at end+1) places the attribute byte on the previous field's data and causes CPD7866. The check was extended from `next.col <= current.endCol` to `next.col <= current.endCol + 1`, with a dedicated message for attribute-byte collisions
   - A gap of 1 (starting at end+2) is valid since the attribute byte fits in the blank column (no false positive)
 - Fixed **halfwidth katakana misclassification** in DBCSHelper: U+FF00-FFEF was treated as DBCS wholesale, doubling the byte length of halfwidth katakana (U+FF61-FF9F, which is SBCS = 1 byte via code page 290 in EBCDIC 5026/5035). Surfaced as a false positive on `'日次ﾄｰｸﾝ上限 (0=無制限):'` (AIOPSD.dspf) once the attribute-byte check was added. Halfwidth forms (U+FF61-FFDC, U+FFE8-FFEE) are now SBCS
-- Added 5 regression test cases (DBCS-constant attribute-byte collision / gap-1 clean / field starting right after an SBCS constant / its fix / halfwidth-katakana constant). Verified 0 false positives across all 10 DSPF files in internal known-good sources. During verification, the checker also caught `CWOPT`(14,12) in the user's in-progress AITNTCFGD CTLWIN edit as a true positive (attribute byte colliding with `>` at col11 of `'選択 ==>'`)
+- Added 5 regression test cases (DBCS-constant attribute-byte collision / gap-1 clean / field starting right after an SBCS constant / its fix / halfwidth-katakana constant). Verified 0 false positives across all 10 DSPF files in an internal set of known-good production sources. During verification, the checker also caught `CWOPT`(14,12) in the user's in-progress AITNTCFGD CTLWIN edit as a true positive (attribute byte colliding with `>` at col11 of `'選択 ==>'`)
 
 ### 0.0.13 (2026-06-11)
 - Fixed DSPF_FIELD_OVERLAP (CPD7866-equivalent) misses (real case: in AIADMND.dspf TENFTR, the overlap between the unconditioned constant `'F3/12=戻る  F5=再表示'` and the indicator-77 conditioned constant `'F6=追加'` went undetected)
   - **Constants (literals) are now included in overlap detection**: previously only named fields were checked, so constant-vs-constant and constant-vs-field overlaps (the typical CPD7866 pattern) all passed through. Display length is computed deterministically as the post-EBCDIC byte length (n DBCS characters = 2n+2 bytes including SO/SI). Constant continuation lines (`'+'` = continue from the first non-blank of the next line, `'-'` = continue from column 45 of the next line) are supported
   - **Indicator exclusion narrowed to "both sides conditioned" only**: previously any indicator on either side skipped the check, but CPD7866 means an overlap with a field *without* conditioning. Only mutually exclusive pairs like 77/N77 (CPD7865-equivalent, intentional) are excluded; an overlap with an unconditioned side is reported
 - Added CJK Symbols and Punctuation (U+3000-303F: ideographic space, 「」, 。, ・ etc.) to DBCSHelper as DBCS (byte length was previously underestimated)
-- Added regression test `test-dspf-overlap.mjs` (pre-fix AIADMND overlap detected / post-fix clean / exclusive-indicator pairs not reported / continued-literal length). Verified 0 false positives across all 10 DSPF files in internal known-good sources and no change in results for all RPG sources
+- Added regression test `test-dspf-overlap.mjs` (pre-fix AIADMND overlap detected / post-fix clean / exclusive-indicator pairs not reported / continued-literal length). Verified 0 false positives across all 10 DSPF files in an internal set of known-good production sources and no change in results for all RPG sources
 
 ### 0.0.12 (2026-06-11)
 - Resolved the column-22 `E` ambiguity using context, closing most of the v0.0.11 blind spot where an overflowing name happened to end with `E` at column 22
   - **PR/PI parameter lines**: D lines with a blank definition type following a PR/PI declaration are now tracked as parameters. Since column 22 must be blank in parameter definitions even when it is `E` (RNF3780), `E` is reported as name overflow (D_SPEC_NAME_OVERFLOW) or an invalid value (D_SPEC_EXT_DESC_INVALID) with certainty
   - **Externally described DS lines**: `E` + no EXTNAME + a name of 11+ characters cannot compile under either interpretation (without EXTNAME the name field is used as the file name, max 10 characters) → new rule `D_SPEC_EXTNAME_REQUIRED` (error)
   - `E` on subfield lines outside PR/PI blocks (externally described subfields) remains out of scope, as it is indistinguishable from valid code
-- Expanded the regression test to 20 cases (added multi-line PR/PI block context cases); verified 0 false positives across all internal known-good sources sources
+- Expanded the regression test to 20 cases (added multi-line PR/PI block context cases); verified 0 false positives across an internal set of known-good production sources
 
 ### 0.0.11 (2026-06-11)
 - Added D-spec name overflow detection: `D_SPEC_NAME_OVERFLOW` (error)
@@ -492,14 +492,14 @@ guricat
   - Per the IBM ILE RPG Reference, column 22 allows only `E`/blank and column 23 allows only `S` (PSDS) / `U` (data-area DS) / blank; non-blank values outside a DS definition cause RNF3780, so these are reported as errors
   - Also detects `S`/`U` in column 23 when columns 24-25 are not `DS`
 - D_SPEC_DECL_TYPE_MISPLACED no longer fires when column 21 (the last name-field column) is occupied (reported as name overflow instead)
-- Verified 0 false positives across all known-good internal known-good sources sources; added regression test `test-dspec-overflow.mjs`
+- Verified 0 false positives across an internal set of known-good production sources; added regression test `test-dspec-overflow.mjs`
 
 ### 0.0.10 (2026-06-07)
 - Removed the erroneous F_SPEC_SPACING check (false positives on valid code)
   - Column 17 of an F-spec is the File Type field (I/O/U/C), not a required space; a 10-character file name (e.g. `AICHATHSTD`) is followed directly by the File Type letter, which is valid and compiles
 - Downgraded D_SPEC_NAME_POSITION from `warning` to `info`
   - The column-7/column-8 start convention is a style recommendation, not a compile requirement; a name placed anywhere within columns 7-21 compiles cleanly
-- Verified against the known-good internal known-good sources sources (*.sqlrpgle / *.dspf): 0 errors / 0 warnings at standard and strict levels
+- Verified against an internal set of known-good production sources (*.sqlrpgle / *.dspf): 0 errors / 0 warnings at standard and strict levels
 
 ### 0.0.9 (2026-06-06)
 - Fixed INDICATOR_USAGE (numbered indicator) false positives

@@ -1,5 +1,5 @@
 // .claude/hooks/inbox-notify.cjs — 受け箱の未処理の文書を知らせる (読むだけ)
-// 仕様 = ibm5250-mcp/docs/cross-project-inbox-design.md 6 節
+// 仕様 = ibm5250-mcp プロジェクトの docs/cross-project-inbox-design.md 6 節
 const fs = require('fs'), path = require('path');
 // CLAUDE_PROJECT_DIR が無いときは hook のファイルの場所 (.claude/hooks の 2 つ上) を基準にする
 const dir = path.join(process.env.CLAUDE_PROJECT_DIR || path.resolve(__dirname, '..', '..'), 'docs', 'inbox');

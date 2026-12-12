@@ -62,8 +62,13 @@ const continuation = [
 check('continued-literal-overlap-detected', continuation, o => o.length === 1);
 
 // --- ケース6: 現行 AIADMND.dspf 実ソース → 0件 ---
-const aiadmnd = fs.readFileSync('AIADMND.dspf', 'utf-8');
-check('current-AIADMND-clean', aiadmnd, o => o.length === 0);
+// 実ソースは公開リポジトリに含めない。環境変数 AIADMND_DSPF にパスを指定したときだけ実行する
+const aiadmndPath = process.env.AIADMND_DSPF;
+if (aiadmndPath && fs.existsSync(aiadmndPath)) {
+  check('current-AIADMND-clean', fs.readFileSync(aiadmndPath, 'utf-8'), o => o.length === 0);
+} else {
+  console.log('SKIP: current-AIADMND-clean (AIADMND_DSPF 未指定)');
+}
 
 // --- ケース7: 先頭属性バイト衝突 (AITNTCFGD CTLWIN 行4 実例・CPD7866) ---
 // '状態:' (4,2) = SO+状態+SI+':' = 7バイト → col2-8。'テナント' (4,9) の

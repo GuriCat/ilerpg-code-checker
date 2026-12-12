@@ -50,3 +50,7 @@ custom-rules.json
 # Project status files (not for GitHub)
 CURRENT_STATUS_SUMMARY.md
 PROJECT_STATUS.md
+
+# Cross-project inbox and local Claude settings (contain internal paths; not for GitHub)
+docs/inbox/
+.claude/settings.local.json
