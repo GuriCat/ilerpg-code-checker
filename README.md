@@ -436,9 +436,16 @@ guricat
 
 ## Version
 
-0.0.17
+0.0.18
 
 ## Changelog
+
+### 0.0.18 (2026-12-25)
+- Fixed **DBCS characters missed by DBCSHelper**: symbols such as `※` `→` `■` `○`, box-drawing characters, Greek and Cyrillic letters, circled digits such as `①`, and `×` `÷` were counted as 1 byte. Surrogate-pair kanji (such as `𠮷`) were counted as two single-byte characters
+  - Besides undercounting (`→` = 1, should be 4 bytes), such a character inside a DBCS run caused an extra SO/SI pair to be counted, i.e. overcounting (`在庫→出庫` = 13, should be 12 bytes)
+  - Instead of listing DBCS ranges, the helper now lists the single-byte characters and treats everything else as DBCS. Halfwidth katakana remain 1 byte
+- Affected checks (both missed and false reports): `LINE_LENGTH` / `COMMENT_DBCS_OVERFLOW` / `COMMENT_LINE_EBCDIC_OVERFLOW` / `DSPF_DBCS_POSITION_SHIFT` (when DBCS handling is enabled), and the display length of constants in `DSPF_FIELD_OVERLAP` (always)
+- Added regression test `tests/test-dbcs-length.mjs`. All five samples remain at 0 errors. Comparing old and new results across 804 internal source files showed only two differences (one missed report now caught, one false positive gone)
 
 ### 0.0.17 (2026-08-07)
 - The server now reads its version from package.json at runtime
