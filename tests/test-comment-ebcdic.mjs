@@ -1,5 +1,6 @@
 // 回帰テスト: COMMENT_LINE_EBCDIC_OVERFLOW
-// コメント行（col7='*' / 行頭'//'）が EBCDIC 換算で 80 バイトを超えたら warning。
+// コメント行（col7='*' / 行頭'//'）で DBCS の並びが 80/81 バイト目の境界をまたいだら warning。
+// 行が 80 バイトを超えても、境界が SBCS なら warning を出さない（v0.0.20）。
 // 100 バイト超は LINE_LENGTH(error) に委ねて二重報告しないこと。
 import { Orchestrator } from '../build/orchestrator.js';
 
@@ -23,8 +24,11 @@ const code1 = [
   '     C* 固定形式コメント(col7=*)も対象で日本語をたくさん含む長いコメント行です',  // L6 >80
 ].join('\n');
 const r1 = run(code1, { language: 'ja', considerDBCS: true });
-for (const ln of [1, 2, 3, 4]) {
-  assert(has(r1, 'COMMENT_LINE_EBCDIC_OVERFLOW', ln), `L${ln}: '//' コメント80超を検出`);
+for (const ln of [2, 3]) {
+  assert(has(r1, 'COMMENT_LINE_EBCDIC_OVERFLOW', ln), `L${ln}: 境界をまたぐ DBCS を検出`);
+}
+for (const ln of [1, 4]) {
+  assert(!has(r1, 'COMMENT_LINE_EBCDIC_OVERFLOW', ln), `L${ln}: 80超でも境界が SBCS なら非検出`);
 }
 assert(!has(r1, 'COMMENT_LINE_EBCDIC_OVERFLOW', 5), 'L5: 80バイト以下の短いコメントは非検出');
 assert(has(r1, 'COMMENT_LINE_EBCDIC_OVERFLOW', 6), 'L6: 固定形式(*)コメント80超を検出');

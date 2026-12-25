@@ -92,6 +92,31 @@ export class DBCSHelper {
   }
 
   /**
+   * DBCS の並びごとの EBCDIC バイト位置を求める
+   * @param str 対象の行
+   * @param ccsid 変換先の CCSID
+   * @returns 並びごとの SO と SI のバイト位置（1始まり）
+   */
+  static findDBCSRuns(str: string, ccsid: TargetCcsid = 5035): Array<{ so: number; si: number }> {
+    const runs: Array<{ so: number; si: number }> = [];
+    let bytes = 0;
+    let so = 0; // 0 = DBCS の並びの外
+
+    for (const char of str) {
+      const isCurrentDBCS = this.isDBCS(char, ccsid);
+      if (isCurrentDBCS && so === 0) {
+        so = ++bytes;
+      } else if (!isCurrentDBCS && so !== 0) {
+        runs.push({ so, si: ++bytes });
+        so = 0;
+      }
+      bytes += isCurrentDBCS ? 2 : 1;
+    }
+    if (so !== 0) runs.push({ so, si: bytes + 1 });
+    return runs;
+  }
+
+  /**
    * Get detailed byte analysis of a string
    * @param str String to analyze
    * @param ccsid Target CCSID

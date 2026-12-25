@@ -42,8 +42,7 @@ export class StructureChecker implements Checker {
     // 注釈領域のDBCSバイト長チェック（considerDBCS有効時のみ）
     if (this.considerDBCS) {
       issues.push(...this.checkCommentArea(lines));
-      issues.push(...this.checkCommentLineLength(lines));
-      issues.push(...this.checkCodeLineLength(lines));
+      issues.push(...this.checkDBCSBoundary(lines));
     }
 
     return issues;
@@ -57,10 +56,7 @@ export class StructureChecker implements Checker {
   checkCL(lines: ParsedLine[]): Issue[] {
     const issues = this.checkLineLength(lines);
     if (this.considerDBCS) {
-      for (const line of lines) {
-        const issue = this.checkSourceLineBytes(line, line.rawContent.trimEnd());
-        if (issue) issues.push(issue);
-      }
+      issues.push(...this.checkDBCSBoundary(lines));
     }
     return issues;
   }
@@ -1243,119 +1239,54 @@ export class StructureChecker implements Checker {
   }
 
   /**
-   * コメント行のEBCDICバイト長チェック（80バイト上限）
+   * コンパイルリストでDBCSが文字化けする位置のチェック
    *
-   * 固定形式RPGのコメント行（col7='*' の固定形式コメント、または行頭が '//' の
-   * 自由形式コメント）は、UTF-8→EBCDIC（例: CCSID 5035/1399）変換時に日本語
-   * (DBCS)文字がSO(0x0E)/SI(0x0F)フレーム付き2バイトに展開されるため、見た目の
-   * 桁数より長くなる。EBCDIC換算で80バイトを超えるとコンパイルリストが文字化けし、
-   * 100バイトを超えるとCPYFRMSTMFがソースを切り捨てる。
-   * 100バイト超は別途 LINE_LENGTH（error）が報告するため、ここでは二重報告を避け
-   * 80バイト超〜100バイト以下のコメント行のみを warning として報告する。
+   * コンパイルリストはソース行を決まったバイト位置で分けて印刷する。そこをDBCSの
+   * 並び（SO〜SI）がまたぐと、SOとSIが離れて文字化けする。化けるかどうかは行の長さや
+   * 行の種類ではなく、並びごとのSOとSIの位置で決まる（V7R5での実測）:
+   *   - 80/81の境界をまたぐ: DDSとSQLRPGLE（SQLプリコンパイラー）で化ける。
+   *     RPGLEとCLLEは化けないが、SQLRPGLEに変えても化けないよう同じ基準にする
+   *   - 境界がSBCSで、桁81-100にDBCSが収まる: RPGでは化けない。DDSはSIが92以降だと欠ける
+   * 100バイトを超える行は LINE_LENGTH（error）が報告するため対象外。
    *
    * @param lines パース済み行の配列
    * @returns 検出された問題の配列
    */
-  private checkCommentLineLength(lines: ParsedLine[]): Issue[] {
+  private checkDBCSBoundary(lines: ParsedLine[]): Issue[] {
     const issues: Issue[] = [];
-    const maxBytes = 80;
-    const hardLimit = 100; // これを超える行は LINE_LENGTH（error）が報告するため除外
+    const boundary = 80;
+    const ddsLastByte = 91; // DDSのリストで、桁81以降のDBCSが欠けずに印刷されるSIの上限
+    const isDDS = lines.some(line => line.specificationType === 'A');
 
     for (const line of lines) {
-      // コメント行のみ対象: col7='*'（固定形式）または行頭（先頭空白除く）が '//'（自由形式）
-      const isCommentLine = line.isComment || line.rawContent.trimStart().startsWith('//');
-      if (!isCommentLine) continue;
+      const raw = line.rawContent;
+      // コンパイル時データ（桁1-2が '**'）以降はソースの記述ではない
+      if (raw.startsWith('**')) break;
+      if (DBCSHelper.calculateByteLength(raw) > 100) continue;
 
-      // 末尾空白は意味を持たないため除外してEBCDICバイト長を計測（iconv実測と一致）
-      const content = line.rawContent.trimEnd();
-      const byteLength = DBCSHelper.calculateByteLength(content);
+      const runs = DBCSHelper.findDBCSRuns(raw);
+      const split = runs.find(run => run.so <= boundary && run.si > boundary);
+      const cut = isDDS ? runs.find(run => run.si > ddsLastByte) : undefined;
+      const run = split ?? cut;
+      if (!run) continue;
 
-      // 80バイト以下は問題なし。100バイト超は LINE_LENGTH（error）に委ねる。
-      if (byteLength <= maxBytes || byteLength > hardLimit) continue;
-
-      const analysis = DBCSHelper.analyzeString(content);
+      const isCommentLine = line.isComment || /^\s*(\/\/|\/\*)/.test(raw);
+      const position = `DBCS文字列がEBCDIC換算で${run.so}〜${run.si}バイト目（SO/SIを含む）にあり、`;
       issues.push({
         severity: 'warning',
         category: 'structure',
         line: line.lineNumber,
-        column: maxBytes + 1,
-        message: `コメント行のEBCDICバイト長が${byteLength}バイトで、上限${maxBytes}バイトを超えています。TGTCCSID(5035)等でコンパイルするとコンパイルリストが文字化けする可能性があります。(DBCS ${analysis.dbcsCount}文字, SO/SI ${analysis.shiftCharacters}バイト)`,
-        rule: 'COMMENT_LINE_EBCDIC_OVERFLOW',
-        ruleDescription: '固定形式RPGのコメント行はEBCDIC換算で80バイト以内に収める必要があります。日本語(DBCS)文字はSO(0x0E)/SI(0x0F)フレーム付きで1文字2バイトに展開されるため、見た目の桁数より長くなります。80バイト超でコンパイルリストが文字化けし、100バイト超でCPYFRMSTMFがソースを切り捨てます。',
-        suggestion: 'コメントを複数行に分割し、各行をEBCDIC換算で80バイト以内にしてください。',
-        codeSnippet: line.rawContent
+        column: split ? boundary + 1 : ddsLastByte + 1,
+        message: position + (split
+          ? `${boundary}バイト目の境界をまたいでいます。コンパイルリストが文字化けする可能性があります。`
+          : `${ddsLastByte}バイト目を超えています。DDSのコンパイルリストで文字が欠ける可能性があります。`),
+        rule: isCommentLine ? 'COMMENT_LINE_EBCDIC_OVERFLOW' : 'SOURCE_LINE_EBCDIC_OVERFLOW',
+        ruleDescription: 'コンパイルリストはソース行を80バイト目で分けて印刷することがあり（DDS、SQLRPGLE）、日本語(DBCS)の並びがその境界をまたぐとSOとSIが離れて文字化けします。DDSでは、桁81以降のDBCSも92バイト目以降が欠けます。SBCSだけの部分は80バイトを超えても影響しません。',
+        suggestion: 'DBCS文字列がSIまで含めて80バイト目までに終わるように、行を分けるか短くしてください。',
+        codeSnippet: raw
       });
     }
 
     return issues;
-  }
-
-  /**
-   * コメント行以外（固定桁RPG・DDS）のEBCDICバイト長チェック（80バイト上限）
-   *
-   * コメント行は checkCommentLineLength が見る。RPGの桁81-100は注釈領域であり、
-   * checkCommentArea が見るため、ここでは桁80までのコード部分だけを測る。
-   *
-   * @param lines パース済み行の配列
-   * @returns 検出された問題の配列
-   */
-  private checkCodeLineLength(lines: ParsedLine[]): Issue[] {
-    const issues: Issue[] = [];
-
-    for (const line of lines) {
-      // コンパイル時データ（桁1-2が '**'）以降はコードではない
-      if (line.rawContent.startsWith('**')) break;
-      if (line.isComment || line.rawContent.trimStart().startsWith('//')) continue;
-
-      const content = line.specificationType === 'A'
-        ? line.rawContent.trimEnd()
-        : this.extractCodeArea(line.rawContent);
-      const issue = this.checkSourceLineBytes(line, content);
-      if (issue) issues.push(issue);
-    }
-
-    return issues;
-  }
-
-  /**
-   * RPGの行から注釈領域を除いたコード部分を取り出す。
-   *
-   * 注釈は「文字数で桁81以降」のほか、実機のソースから変換したファイルでは
-   * 「EBCDICのバイト位置で桁81以降」に置かれる。後者はDBCSがあると文字数では
-   * 桁80以内に見えるため、2つ以上の空白の後がバイト位置81以降なら注釈とみなす。
-   */
-  private extractCodeArea(raw: string): string {
-    const code = raw.substring(0, 80).trimEnd();
-    for (const gap of code.matchAll(/\s{2,}/g)) {
-      const end = gap.index! + gap[0].length;
-      if (DBCSHelper.calculateByteLength(code.substring(0, end)) >= 80) {
-        return code.substring(0, gap.index);
-      }
-    }
-    return code;
-  }
-
-  /**
-   * ソース行がEBCDIC換算で80バイトを超えていれば警告を作る。
-   * 文字化けはDBCSが途中で切れて起きるため、DBCSを含まない行は対象外。
-   * 行全体が100バイトを超える場合は LINE_LENGTH（error）に委ねる。
-   */
-  private checkSourceLineBytes(line: ParsedLine, content: string): Issue | null {
-    const maxBytes = 80;
-    const analysis = DBCSHelper.analyzeString(content);
-    if (!analysis.containsDBCS || analysis.byteLength <= maxBytes) return null;
-    if (DBCSHelper.calculateByteLength(line.rawContent) > 100) return null;
-
-    return {
-      severity: 'warning',
-      category: 'structure',
-      line: line.lineNumber,
-      column: maxBytes + 1,
-      message: `ソース行のEBCDICバイト長が${analysis.byteLength}バイトで、上限${maxBytes}バイトを超えています。コンパイルリストが文字化けする可能性があります。(DBCS ${analysis.dbcsCount}文字, SO/SI ${analysis.shiftCharacters}バイト)`,
-      rule: 'SOURCE_LINE_EBCDIC_OVERFLOW',
-      ruleDescription: '固定桁RPG（桁81以降の注釈領域を除く）・DDS・CLのソース行は、EBCDIC換算で80バイト以内に収める必要があります。日本語(DBCS)文字は1文字2バイトに、その並びごとにSO/SIの2バイトが加わるため、見た目の桁数より長くなります。',
-      suggestion: '継続行に分けるか、リテラルや注釈を短くして、各行をEBCDIC換算で80バイト以内にしてください。',
-      codeSnippet: line.rawContent
-    };
   }
 }

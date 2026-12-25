@@ -360,9 +360,25 @@ D MyVar           S             10A   INZ('日本語')
 
 The checker also validates EBCDIC byte length once DBCS shift (SO/SI) bytes are counted:
 
-- **Comment lines** (`*` fixed-form or `//` free-form) over **80 EBCDIC bytes** → warning (`COMMENT_LINE_EBCDIC_OVERFLOW`). Past 80 bytes the compile listing garbles; past 100 bytes the source is truncated by `CPYFRMSTMF` (reported as `LINE_LENGTH` error).
-- **Other source lines** (fixed-format RPG, DDS, CL) containing DBCS over **80 EBCDIC bytes** → warning (`SOURCE_LINE_EBCDIC_OVERFLOW`). The RPG comment area (columns 81-100) is not counted.
+- **A DBCS run crossing the byte 80/81 boundary** → warning (`COMMENT_LINE_EBCDIC_OVERFLOW` for comment lines, `SOURCE_LINE_EBCDIC_OVERFLOW` for other lines of RPG, DDS, and CL). The compile listing garbles for DDS and SQLRPGLE. In DDS, a run ending at byte 92 or later is also reported. SBCS text past byte 80 is not reported by these rules.
+- **Lines over 100 bytes** → error (`LINE_LENGTH`). `CPYFRMSTMF` may truncate the source.
 - **Comment area** (columns 81-100) over **20 EBCDIC bytes** → warning (`COMMENT_DBCS_OVERFLOW`).
+
+#### Where compile listings garble (measured)
+
+Compile listings print each source line in fixed byte ranges. When a DBCS run (SO through SI) is split by one of those ranges, SO and SI are separated and the listing garbles. This cannot be seen in a UTF-8 editor, because SO/SI do not exist there. The following was measured on IBM i V7R5 by compiling test sources with the SO/SI positions shifted byte by byte.
+
+| Position of the DBCS run (EBCDIC bytes, including SO/SI) | DDS | SQLRPGLE (SQL precompiler listing) | RPGLE | CLLE |
+|---|---|---|---|---|
+| Ends by byte 80 | OK | OK | OK | OK |
+| **Crosses the byte 80/81 boundary** | **Garbled** | **Garbled** | OK | OK |
+| Only SBCS at the boundary, DBCS within bytes 81-100 | OK up to byte 91, **cut off from byte 92** | OK | OK | OK |
+| Ends at byte 101 or later | **Cut off** | **Cut off** | **Garbled or cut off** | OK (wrapped) |
+
+- The result depends only on where each DBCS run starts and ends. The line length, the number of runs in the line, and whether it is a comment made no difference.
+- SQLRPGLE and RPGLE are fixed-format, including `/FREE` blocks. In `**FREE` source (not supported by this tool), RPGLE listings were OK up to the tested 132 bytes, and SQLRPGLE listings garbled from byte 101.
+- Keeping every DBCS run, including its SI, within byte 80 is safe for all of these source types.
+- Not verified: other releases, PF/LF/PRTF, and how the listing looks when printed or displayed on a 5250 screen (the compiler output was examined through SSH).
 
 ## Development
 
@@ -437,9 +453,19 @@ guricat
 
 ## Version
 
-0.0.19
+0.0.20
 
 ## Changelog
+
+### 0.0.20 (2026-12-25)
+- `COMMENT_LINE_EBCDIC_OVERFLOW` and `SOURCE_LINE_EBCDIC_OVERFLOW` now look at **where each DBCS run starts and ends** instead of the line length
+  - Compile listings were measured on IBM i V7R5 by varying the SO/SI positions. A listing garbles when a DBCS run crosses the byte 80/81 boundary (DDS, and the SQL precompiler listing of SQLRPGLE). RPGLE and CLLE listings did not garble there, but the same rule is applied so that the source stays safe if it is later changed to SQLRPGLE
+  - In DDS, a DBCS run ending at byte 92 or later is also reported, because the listing cuts it off
+  - No longer reported: lines over 80 bytes where only SBCS characters cross the boundary, including SBCS-only comment lines and Japanese comments that fit in columns 81-100 of RPG
+  - Lines over 100 bytes are still reported as `LINE_LENGTH` (error)
+  - CL comment lines are now reported as `COMMENT_LINE_EBCDIC_OVERFLOW` (previously `SOURCE_LINE_EBCDIC_OVERFLOW`)
+- Added the measured results to the README ("Where compile listings garble")
+- Added regression test `tests/test-dbcs-boundary.mjs` (1,867 combinations of SO/SI position, number of runs, and line type). All five samples remain at 0 errors. Across 1,141 internal source files, 261 unnecessary warnings are gone and no new lines are reported
 
 ### 0.0.19 (2026-12-25)
 - Added detection of non-comment lines exceeding 80 EBCDIC bytes: `SOURCE_LINE_EBCDIC_OVERFLOW` (warning, only when DBCS handling is enabled)
