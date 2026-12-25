@@ -361,6 +361,7 @@ D MyVar           S             10A   INZ('日本語')
 The checker also validates EBCDIC byte length once DBCS shift (SO/SI) bytes are counted:
 
 - **Comment lines** (`*` fixed-form or `//` free-form) over **80 EBCDIC bytes** → warning (`COMMENT_LINE_EBCDIC_OVERFLOW`). Past 80 bytes the compile listing garbles; past 100 bytes the source is truncated by `CPYFRMSTMF` (reported as `LINE_LENGTH` error).
+- **Other source lines** (fixed-format RPG, DDS, CL) containing DBCS over **80 EBCDIC bytes** → warning (`SOURCE_LINE_EBCDIC_OVERFLOW`). The RPG comment area (columns 81-100) is not counted.
 - **Comment area** (columns 81-100) over **20 EBCDIC bytes** → warning (`COMMENT_DBCS_OVERFLOW`).
 
 ## Development
@@ -436,9 +437,16 @@ guricat
 
 ## Version
 
-0.0.18
+0.0.19
 
 ## Changelog
+
+### 0.0.19 (2026-12-25)
+- Added detection of non-comment lines exceeding 80 EBCDIC bytes: `SOURCE_LINE_EBCDIC_OVERFLOW` (warning, only when DBCS handling is enabled)
+  - Covers fixed-format RPG (including `/free` blocks), DDS, and CL. Past 80 bytes the compile listing garbles
+  - Only lines containing DBCS are reported. The RPG comment area (column 81 onward) and compile-time data are excluded. Lines over 100 bytes are still reported as `LINE_LENGTH` (error)
+- Added support for CL source (extension `.clle` / `.clp` / `.cl`, or a first statement of `PGM`), checked for line length only. Previously the RPG rules (`D_SPEC_*`, `SPEC_ORDER`, etc.) were applied to CL and produced many false positives
+- Added regression test `tests/test-source-ebcdic.mjs`. All five samples remain at 0 errors. Comparing old and new results across 1,141 internal source files, the only additions for RPG and DDS were two lines that exceed 80 bytes
 
 ### 0.0.18 (2026-12-25)
 - Fixed **DBCS characters missed by DBCSHelper**: symbols such as `※` `→` `■` `○`, box-drawing characters, Greek and Cyrillic letters, circled digits such as `①`, and `×` `÷` were counted as 1 byte. Surrogate-pair kanji (such as `𠮷`) were counted as two single-byte characters

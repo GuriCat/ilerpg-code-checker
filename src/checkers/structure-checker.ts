@@ -43,8 +43,25 @@ export class StructureChecker implements Checker {
     if (this.considerDBCS) {
       issues.push(...this.checkCommentArea(lines));
       issues.push(...this.checkCommentLineLength(lines));
+      issues.push(...this.checkCodeLineLength(lines));
     }
 
+    return issues;
+  }
+
+  /**
+   * CLソースのチェック。CLには仕様書も桁の区切りもないため、行の長さだけを見る。
+   * @param lines パース済み行の配列
+   * @returns 検出された問題の配列
+   */
+  checkCL(lines: ParsedLine[]): Issue[] {
+    const issues = this.checkLineLength(lines);
+    if (this.considerDBCS) {
+      for (const line of lines) {
+        const issue = this.checkSourceLineBytes(line, line.rawContent.trimEnd());
+        if (issue) issues.push(issue);
+      }
+    }
     return issues;
   }
 
@@ -1271,5 +1288,74 @@ export class StructureChecker implements Checker {
     }
 
     return issues;
+  }
+
+  /**
+   * コメント行以外（固定桁RPG・DDS）のEBCDICバイト長チェック（80バイト上限）
+   *
+   * コメント行は checkCommentLineLength が見る。RPGの桁81-100は注釈領域であり、
+   * checkCommentArea が見るため、ここでは桁80までのコード部分だけを測る。
+   *
+   * @param lines パース済み行の配列
+   * @returns 検出された問題の配列
+   */
+  private checkCodeLineLength(lines: ParsedLine[]): Issue[] {
+    const issues: Issue[] = [];
+
+    for (const line of lines) {
+      // コンパイル時データ（桁1-2が '**'）以降はコードではない
+      if (line.rawContent.startsWith('**')) break;
+      if (line.isComment || line.rawContent.trimStart().startsWith('//')) continue;
+
+      const content = line.specificationType === 'A'
+        ? line.rawContent.trimEnd()
+        : this.extractCodeArea(line.rawContent);
+      const issue = this.checkSourceLineBytes(line, content);
+      if (issue) issues.push(issue);
+    }
+
+    return issues;
+  }
+
+  /**
+   * RPGの行から注釈領域を除いたコード部分を取り出す。
+   *
+   * 注釈は「文字数で桁81以降」のほか、実機のソースから変換したファイルでは
+   * 「EBCDICのバイト位置で桁81以降」に置かれる。後者はDBCSがあると文字数では
+   * 桁80以内に見えるため、2つ以上の空白の後がバイト位置81以降なら注釈とみなす。
+   */
+  private extractCodeArea(raw: string): string {
+    const code = raw.substring(0, 80).trimEnd();
+    for (const gap of code.matchAll(/\s{2,}/g)) {
+      const end = gap.index! + gap[0].length;
+      if (DBCSHelper.calculateByteLength(code.substring(0, end)) >= 80) {
+        return code.substring(0, gap.index);
+      }
+    }
+    return code;
+  }
+
+  /**
+   * ソース行がEBCDIC換算で80バイトを超えていれば警告を作る。
+   * 文字化けはDBCSが途中で切れて起きるため、DBCSを含まない行は対象外。
+   * 行全体が100バイトを超える場合は LINE_LENGTH（error）に委ねる。
+   */
+  private checkSourceLineBytes(line: ParsedLine, content: string): Issue | null {
+    const maxBytes = 80;
+    const analysis = DBCSHelper.analyzeString(content);
+    if (!analysis.containsDBCS || analysis.byteLength <= maxBytes) return null;
+    if (DBCSHelper.calculateByteLength(line.rawContent) > 100) return null;
+
+    return {
+      severity: 'warning',
+      category: 'structure',
+      line: line.lineNumber,
+      column: maxBytes + 1,
+      message: `ソース行のEBCDICバイト長が${analysis.byteLength}バイトで、上限${maxBytes}バイトを超えています。コンパイルリストが文字化けする可能性があります。(DBCS ${analysis.dbcsCount}文字, SO/SI ${analysis.shiftCharacters}バイト)`,
+      rule: 'SOURCE_LINE_EBCDIC_OVERFLOW',
+      ruleDescription: '固定桁RPG（桁81以降の注釈領域を除く）・DDS・CLのソース行は、EBCDIC換算で80バイト以内に収める必要があります。日本語(DBCS)文字は1文字2バイトに、その並びごとにSO/SIの2バイトが加わるため、見た目の桁数より長くなります。',
+      suggestion: '継続行に分けるか、リテラルや注釈を短くして、各行をEBCDIC換算で80バイト以内にしてください。',
+      codeSnippet: line.rawContent
+    };
   }
 }

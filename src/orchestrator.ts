@@ -41,6 +41,11 @@ export class Orchestrator {
     // コードをパース
     const lines = this.parser.parse(code);
 
+    // CLにはRPGの規則が当てはまらないため、別に扱う
+    if (this.isCLSource(code, filePath)) {
+      return this.checkCLSource(lines, filePath);
+    }
+
     // 完全自由形式（**FREE）のチェック
     const hasFreeFormat = lines.some(line => line.specificationType === 'FREE');
     if (hasFreeFormat) {
@@ -79,6 +84,41 @@ export class Orchestrator {
       valid: issues.filter(i => i.severity === 'error').length === 0,
       issues: this.sortIssues(issues),
       summary,
+      filePath
+    };
+  }
+
+  /**
+   * CLソースかどうかを判定
+   * 拡張子で判定し、拡張子で分からないときは最初の文が PGM かどうかを見る
+   */
+  private isCLSource(code: string, filePath?: string): boolean {
+    if (filePath && /\.(clle|clp|cl)$/i.test(filePath)) return true;
+    const firstStatement = code
+      .replace(/^\uFEFF/, '')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .trimStart();
+    return /^(?:[A-Z#@$][\w#@$]*:\s*)?PGM(?=\s|$)/i.test(firstStatement);
+  }
+
+  /**
+   * CLソースをチェック（行の長さだけを見る）
+   */
+  private checkCLSource(lines: ParsedLine[], filePath?: string): CheckResult {
+    // 桁6の文字を仕様書タイプと取り違えないよう、RPGとしての解析結果を捨てる
+    const clLines: ParsedLine[] = lines.map(line => ({
+      ...line,
+      specificationType: 'UNKNOWN',
+      isComment: false,
+      isContinuation: false,
+      columnData: undefined
+    }));
+    const issues = new StructureChecker(this.considerDBCS).checkCL(clLines);
+
+    return {
+      valid: !issues.some(i => i.severity === 'error'),
+      issues: this.sortIssues(issues),
+      summary: this.generateSummary(clLines, issues),
       filePath
     };
   }

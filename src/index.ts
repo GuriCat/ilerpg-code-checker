@@ -104,7 +104,7 @@ class RPGStandardsCheckerServer {
     return [
       {
         name: 'check_rpg_code',
-        description: 'Comprehensively check RPG code. Validates all items including structure, syntax, naming conventions, and best practices. Note: For better performance and reduced token usage, consider using check_rpg_file instead when checking files.',
+        description: 'Comprehensively check RPG code. Validates all items including structure, syntax, naming conventions, and best practices. DDS is also supported; CL source is checked for line length only. Note: For better performance and reduced token usage, consider using check_rpg_file instead when checking files.',
         inputSchema: {
           type: 'object',
           properties: {
@@ -228,7 +228,7 @@ class RPGStandardsCheckerServer {
       },
       {
         name: 'check_rpg_file',
-        description: 'Read and comprehensively check an RPG file. Recommended: This tool is more efficient than check_rpg_code as it reduces token usage by reading files directly instead of passing code content.',
+        description: 'Read and comprehensively check an RPG file. DDS files are also supported; CL files (.clle/.clp/.cl) are checked for line length only. Recommended: This tool is more efficient than check_rpg_code as it reduces token usage by reading files directly instead of passing code content.',
         inputSchema: {
           type: 'object',
           properties: {
